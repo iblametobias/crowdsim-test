@@ -2,15 +2,15 @@ mod unit; mod world;
 
 use std::time::{Instant};
 
-use macroquad::{prelude::*, ui::{hash, root_ui}};
+use macroquad::prelude::*;
 
 use crate::unit::*;
 
 const WORLD_SIZE: (u32, u32) = (960, 720);
-const UNIT_COUNT: usize = 128;
+const UNIT_COUNT: usize = 512;
 
 
-#[macroquad::main("SlotMap")]
+#[macroquad::main("CrowdSim")]
 async fn main() {
     miniquad::window::set_window_size(WORLD_SIZE.0, WORLD_SIZE.1);
     
@@ -34,11 +34,11 @@ async fn main() {
         }
 
         if is_mouse_button_pressed(MouseButton::Right) {
-            let task = Task::Walk { destination: mouse_position().into() };
+            let d = all.len() as f32 * 0.25;
+            let task = Task::Walk { destination: mouse_position().into(), max_distance: d };
             world.entask_units(&all, task);
         }
-        // if is_mouse_button_pressed(MouseButton::Left) {
-        if is_key_pressed(KeyCode::Escape) {
+        if is_mouse_button_pressed(MouseButton::Left) {
             world.detask_units(&all);
         }
         
@@ -54,14 +54,6 @@ async fn main() {
 
         world.draw();
 
-        root_ui().window(hash!(), vec2(12.0, 100.0), vec2(360.0, 120.0), |ui| {
-            CONSTANTS.with_borrow_mut(|c| {
-                ui.slider(hash!(), "PREDICTION_TIME", 0.0..4.0, &mut c.PREDICTION_TIME);
-                ui.slider(hash!(), "AVOID_MARGIN", 0.0..64.0, &mut c.AVOID_MARGIN);
-                ui.slider(hash!(), "AVOID_WEIGHT", 0.0..12.0, &mut c.AVOID_WEIGHT);
-            });
-        });
-        
         draw_text(
             format!("World update time {:.2} ms", last_update_time_ms).as_str(), 
             12.0, 32.0, 40.0, RED

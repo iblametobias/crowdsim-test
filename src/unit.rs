@@ -1,35 +1,9 @@
-use std::{cell::RefCell, collections::VecDeque};
+use std::collections::VecDeque;
 
 use macroquad::prelude::*;
 use slotmap::new_key_type;
 
 use crate::world::World;
-
-thread_local! {
-    pub static CONSTANTS: RefCell<Constants> = RefCell::new(Constants::default());
-}
-
-#[allow(non_snake_case)]
-#[derive(Clone, Copy)]
-pub struct Constants {
-    pub TASK_COMPLETION_RANGE: f32,
-    pub UNIT_VIEW_DIST: f32,
-    pub PREDICTION_TIME: f32,
-    pub AVOID_MARGIN: f32,
-    pub AVOID_WEIGHT: f32,
-}
-
-impl Default for Constants {
-    fn default() -> Self {
-        Self {
-            TASK_COMPLETION_RANGE: 64.0,
-            UNIT_VIEW_DIST: 64.0,
-            PREDICTION_TIME: 1.0,
-            AVOID_MARGIN: 8.0,
-            AVOID_WEIGHT: 3.0,
-        }
-    }
-}
 
 #[derive(Debug)]
 pub struct Unit {
@@ -49,11 +23,7 @@ impl Unit {
 
         let mut avoidance = Vec2::ZERO;
 
-        let (UNIT_VIEW_DIST, PREDICTION_TIME, AVOID_MARGIN, AVOID_WEIGHT) = 
-            CONSTANTS.with_borrow(|c| { (c.UNIT_VIEW_DIST, c.PREDICTION_TIME, c.AVOID_MARGIN, c.AVOID_WEIGHT)
-        });
-
-        for unit in world.get_units_near(self_id, UNIT_VIEW_DIST) {
+        for unit in world.get_units_near(self_id, self.stats.avoidance_view_range) {
             let rel_pos = unit.position - self.position;
             let rel_vel = unit.velocity - self.velocity;
 
@@ -61,11 +31,11 @@ impl Unit {
 
             if rel_speed_sq > 0.0001 {
                 let t = (-rel_pos.dot(rel_vel) / rel_speed_sq)
-                    .clamp(0.0, PREDICTION_TIME);
+                    .clamp(0.0, self.stats.avoidance_prediction_time);
 
                 let future_offset = rel_pos + rel_vel * t;
 
-                let safe_dist = self.stats.radius + unit.stats.radius + AVOID_MARGIN;
+                let safe_dist = self.stats.radius + unit.stats.radius + self.stats.avoidance_margin;
 
                 let future_dist = future_offset.length();
 
@@ -83,7 +53,7 @@ impl Unit {
                 task_result.move_direction
         } else { Vec2::ZERO };
     
-        result.movement = task_movement + avoidance * AVOID_WEIGHT;
+        result.movement = task_movement + avoidance * self.stats.avoidance_priority;
 
         result
     }
@@ -94,7 +64,7 @@ impl Unit {
         let dt = get_frame_time();
         
 
-        self.velocity += update.movement.clamp_length_max(1.0) * self.stats.acc * dt;
+        self.velocity += update.movement.clamp_length_max(1.0) * self.stats.acceleration * dt;
         self.velocity /= 1.0 + self.stats.drag * dt;
         self.velocity = self.velocity.clamp_length_max(self.stats.speed);
         self.position += self.velocity * dt;
@@ -128,32 +98,41 @@ impl Unit {
 #[derive(Debug)]
 pub struct UnitStats {
     speed: f32,
-    acc: f32,
+    acceleration: f32,
     drag: f32,
     radius: f32,
-    flocking_range: f32,
+    avoidance_view_range: f32,
+    avoidance_priority: f32,
+    avoidance_margin: f32,
+    avoidance_prediction_time: f32,
 }
 
 impl UnitStats {
     pub const TEST0: Self = Self {
-        speed: 120.0, acc: 500.0, drag: 6.0, radius: 5.0, flocking_range: 64.0
+        speed: 120.0,
+        acceleration: 500.0,
+        drag: 6.0,
+        radius: 5.0,
+        avoidance_view_range: 64.0,
+        avoidance_priority: 3.0,
+        avoidance_margin: 8.0,
+        avoidance_prediction_time: 0.6,
     };
 }
 
 #[derive(Clone, Copy)]
 pub enum Task {
-    Walk { destination: Vec2 }
+    Walk { destination: Vec2, max_distance: f32 }
 }
 
 impl Task {
     fn get_task_result(&self, unit: &Unit) -> TaskResult {
-        let TASK_COMPLETION_RANGE = CONSTANTS.with_borrow(|c| {c.TASK_COMPLETION_RANGE});
         match self {
-            &Self::Walk { destination } => {
+            &Self::Walk { destination, max_distance } => {
                 let mut result = TaskResult::default();
                 let diff = destination - unit.position;
 
-                if diff.length() < unsafe{TASK_COMPLETION_RANGE} {
+                if diff.length() < max_distance {
                     result.completed = true;
                 } else {
                     result.move_direction = diff.normalize();

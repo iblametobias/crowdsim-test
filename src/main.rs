@@ -4,17 +4,20 @@ use std::time::{Instant};
 
 use macroquad::prelude::*;
 
-use crate::unit::*;
+use crate::{unit::*, world::FlowField};
 
-const WORLD_SIZE: (u32, u32) = (960, 720);
-const UNIT_COUNT: usize = 512;
-
+const WORLD_SIZE: (u32, u32) = (60, 45);
+const UNIT_COUNT: usize = 128;
+const MAP_TILE_SIZE: u32 = 16;
 
 #[macroquad::main("CrowdSim")]
 async fn main() {
-    miniquad::window::set_window_size(WORLD_SIZE.0, WORLD_SIZE.1);
+    miniquad::window::set_window_size(
+        WORLD_SIZE.0 * MAP_TILE_SIZE, 
+        WORLD_SIZE.1 * MAP_TILE_SIZE
+    );
     
-    let mut world = world::World::new(WORLD_SIZE);
+    let mut world = world::World::new((WORLD_SIZE.0, WORLD_SIZE.1), MAP_TILE_SIZE);
     let mut all = Vec::new();
 
     let mut update_times = Vec::new();
@@ -34,8 +37,12 @@ async fn main() {
         }
 
         if is_mouse_button_pressed(MouseButton::Right) {
-            let d = all.len() as f32 * 0.25;
-            let task = Task::Walk { destination: mouse_position().into(), max_distance: d };
+            let dest = Vec2::from(mouse_position());
+            let task = Task::Walk {
+                destination: dest,
+                max_distance: 32.0,
+                flow_field: FlowField::new_precomputed(&world, dest),
+            };
             world.entask_units(&all, task);
         }
         if is_mouse_button_pressed(MouseButton::Left) {
@@ -58,8 +65,6 @@ async fn main() {
             format!("World update time {:.2} ms", last_update_time_ms).as_str(), 
             12.0, 32.0, 40.0, RED
         );
-
-        
         
         next_frame().await;
     }

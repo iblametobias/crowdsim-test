@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 use macroquad::prelude::*;
 use slotmap::new_key_type;
 
-use crate::world::World;
+use crate::world::*;
 
 #[derive(Debug)]
 pub struct Unit {
@@ -48,7 +48,7 @@ impl Unit {
 
         let task_movement = if let Some(task_result) = self.get_current_taskid()
             .and_then( |&taskid| world.get_task(taskid))
-            .map( |&task| task.get_task_result(self)) {
+            .map( |task| task.get_task_result(self, world)) {
                 result.completed_tasks += task_result.completed as u8;
                 task_result.move_direction
         } else { Vec2::ZERO };
@@ -120,22 +120,31 @@ impl UnitStats {
     };
 }
 
-#[derive(Clone, Copy)]
 pub enum Task {
-    Walk { destination: Vec2, max_distance: f32 }
+    Walk { destination: Vec2, max_distance: f32, flow_field: FlowField }
 }
 
 impl Task {
-    fn get_task_result(&self, unit: &Unit) -> TaskResult {
+    fn get_task_result(&self, unit: &Unit, world: &World) -> TaskResult {
         match self {
-            &Self::Walk { destination, max_distance } => {
+            Self::Walk {
+                destination,
+                max_distance,
+                flow_field,
+            } => {
+                let destination = *destination;
+                let max_distance = *max_distance;
+
                 let mut result = TaskResult::default();
+
                 let diff = destination - unit.position;
 
                 if diff.length() < max_distance {
                     result.completed = true;
                 } else {
-                    result.move_direction = diff.normalize();
+                    result.move_direction = flow_field
+                        .try_get_direction(world, unit.position)
+                        .unwrap_or(diff.normalize_or_zero());
                 }
 
                 result

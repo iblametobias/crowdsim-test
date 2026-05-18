@@ -107,8 +107,17 @@ impl World {
                 topleft.x, topleft.y, 
                 self.tile_size as f32, self.tile_size as f32, c
             );
-            
         }
+
+        if let Some(
+            Task::Walk {
+                destination: _,
+                max_distance: _,
+                flow_field
+            }) = self.tasks.values().last() && is_key_down(KeyCode::LeftAlt) {
+            flow_field.draw(self);
+        }
+
         for unit in self.units.values() {
             unit.draw();
         }
@@ -143,11 +152,15 @@ impl World {
     }
 }
 
-const NEIGHBOURS: [IVec2; 4] = [
+const NEIGHBOURS: [IVec2; 8] = [
     IVec2 { x:  1, y:  0 },
     IVec2 { x: -1, y:  0 },
     IVec2 { x:  0, y:  1 },
     IVec2 { x:  0, y: -1 },
+    IVec2 { x:  1, y:  1 },
+    IVec2 { x: -1, y: -1 },
+    IVec2 { x: -1, y:  1 },
+    IVec2 { x:  1, y: -1 },
 ];
 
 pub struct FlowField {
@@ -159,13 +172,17 @@ pub struct FlowField {
 impl FlowField {
     pub fn new(world: &World, start_point: Vec2) -> Self {
         let start_tile = world.position_to_index(start_point);
-        let mut q = BinaryHeap::new();
-        q.push((Reverse(0u32), start_tile));
+
+        let mut queue = BinaryHeap::new();
+        queue.push((Reverse(0u32), start_tile));
+
+        let mut costs = vec![u32::MAX; world.tiles.len()];
+        costs[start_tile] = 0;
 
         Self {
-            directions: vec![Vec2::ZERO; world.tiles.len()], 
-            costs: vec![u32::MAX; world.tiles.len()],
-            queue: q,
+            directions: vec![Vec2::ZERO; world.tiles.len()],
+            costs,
+            queue,
         }
     }
 
@@ -180,39 +197,36 @@ impl FlowField {
 
         let mut steps = 0;
 
-        while let Some((Reverse(cost), current)) = self.queue.pop() { 
+        while let Some((Reverse(cost), current)) = self.queue.pop() {
             if cost > self.costs[current] { continue; }
-            
+
             let current_pos = world.index_to_tile(current).as_ivec2();
-            
+
             for offset in NEIGHBOURS {
                 let next_pos = current_pos + offset;
-                
-                if next_pos.x < 0 || next_pos.y < 0  { continue; }
+                if next_pos.x < 0 || next_pos.y < 0 { continue; }
                 let next_pos = next_pos.as_uvec2();
-
                 if !world.in_bounds(next_pos) { continue; }
-                
-                   
+
                 let next = world.tile_to_index(next_pos);
-                   
-                if world.tiles[next] == u32::MAX { continue; }
+                let tile_cost = world.tiles[next];
                 
-                let new_cost = cost + 1;
+                if tile_cost == u32::MAX { continue; }
+
+                let movement_cost = (offset.as_vec2().length() * 10.0) as u32;
+
+                let new_cost = cost + movement_cost + tile_cost;
                 if new_cost < self.costs[next] {
                     self.costs[next] = new_cost;
-                    
-                    self.queue.push((Reverse(new_cost), next));
-                    
-                    let dir = (current_pos.as_vec2() - next_pos.as_vec2())
-                        .normalize_or_zero();
 
-                    self.directions[next] = dir;
+                    self.queue.push((Reverse(new_cost), next));
+
+                    self.directions[next] = (current_pos - next_pos.as_ivec2())
+                        .as_vec2()
+                        .normalize_or_zero();
                 }
             }
-            
             steps += 1;
-
             if steps >= max_steps { break; }
         }
     }
@@ -222,5 +236,19 @@ impl FlowField {
         if self.costs[t] == u32::MAX { return None; }
 
         Some(self.directions[t])
+    }
+
+    fn draw(&self, world: &World) {
+        let scale = 4f32;
+        for (i, &dir) in self.directions.iter().enumerate() {
+            let center = world.index_to_position(i)
+                 + UVec2::new(world.tile_size, world.tile_size).as_vec2() * 0.5;
+
+            let tip = center + dir * scale;
+            let back1 = center - (dir + dir.perp()) * scale;
+            let back2 = center - (dir - dir.perp()) * scale;
+
+            draw_triangle(tip, back1, back2, BLACK);
+        }
     }
 }

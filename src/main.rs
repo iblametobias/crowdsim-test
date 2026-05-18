@@ -4,7 +4,7 @@ use std::time::{Instant};
 
 use macroquad::prelude::*;
 
-use crate::{unit::*, world::FlowField};
+use crate::{unit::*, world::*};
 
 const WORLD_SIZE: (u32, u32) = (60, 45);
 const UNIT_COUNT: usize = 128;
@@ -17,7 +17,7 @@ async fn main() {
         WORLD_SIZE.1 * MAP_TILE_SIZE
     );
     
-    let mut world = world::World::new((WORLD_SIZE.0, WORLD_SIZE.1), MAP_TILE_SIZE);
+    let mut world = World::new((WORLD_SIZE.0, WORLD_SIZE.1), MAP_TILE_SIZE);
     let mut all = Vec::new();
 
     let mut update_times = Vec::new();
@@ -43,10 +43,18 @@ async fn main() {
                 max_distance: 32.0,
                 flow_field: FlowField::new_precomputed(&world, dest),
             };
+
+            world.detask_units(&all);
             world.entask_units(&all, task);
         }
-        if is_mouse_button_pressed(MouseButton::Left) {
+        // if is_mouse_button_pressed(MouseButton::Left) {
+        if is_key_pressed(KeyCode::Escape) {
             world.detask_units(&all);
+        }
+
+        if is_mouse_button_down(MouseButton::Left) {
+            let t = world.position_to_index(mouse_position().into());
+            world.tiles[t] = u32::MAX;
         }
         
         let t = Instant::now();
@@ -63,7 +71,7 @@ async fn main() {
 
         draw_text(
             format!("World update time {:.2} ms", last_update_time_ms).as_str(), 
-            12.0, 32.0, 40.0, RED
+            12.0, 32.0, 40.0, WHITE
         );
         
         next_frame().await;

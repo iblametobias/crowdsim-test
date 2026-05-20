@@ -1,10 +1,10 @@
-mod unit; mod world;
+mod unit; mod world; mod flowfield;
 
 use std::time::{Instant};
 
 use macroquad::prelude::*;
 
-use crate::{unit::*, world::*};
+use crate::{unit::*, world::*, flowfield::*};
 
 const WORLD_SIZE: (u32, u32) = (60, 45);
 const UNIT_COUNT: usize = 128;
@@ -41,7 +41,7 @@ async fn main() {
             let task = Task::Walk {
                 destination: dest,
                 max_distance: 32.0,
-                flow_field: FlowField::new_precomputed(&world, dest),
+                flow_field: FlowField::new_precomputed(&world.grid, dest),
             };
 
             world.detask_units(&all);
@@ -53,8 +53,8 @@ async fn main() {
         }
 
         if is_mouse_button_down(MouseButton::Left) {
-            let t = world.position_to_index(mouse_position().into());
-            world.tiles[t] = u32::MAX;
+            let t = world.grid.position_to_index(mouse_position().into());
+            world.grid.try_set_tile(t, 100000u32);
         }
         
         let t = Instant::now();

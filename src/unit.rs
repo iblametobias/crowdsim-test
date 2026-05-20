@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 use macroquad::prelude::*;
 use slotmap::new_key_type;
 
-use crate::world::*;
+use crate::{flowfield::*, world::*};
 
 #[derive(Debug)]
 pub struct Unit {
@@ -15,7 +15,7 @@ pub struct Unit {
 
 impl Unit {
     pub fn new(position: Vec2, stats: UnitStats) -> Self {
-        Self { position, velocity: Vec2::ZERO, stats: stats, tasks: VecDeque::new() }
+        Self { position, velocity: Vec2::ZERO, stats, tasks: VecDeque::new() }
     }
 
     pub fn compute_update(&self, self_id: UnitID, world: &World) -> UnitUpdateResult {
@@ -26,23 +26,21 @@ impl Unit {
         for unit in world.get_units_near(self_id, self.stats.avoidance_view_range) {
             let rel_pos = unit.position - self.position;
             let rel_vel = unit.velocity - self.velocity;
-
             let rel_speed_sq = rel_vel.length_squared();
 
-            if rel_speed_sq > 0.0001 {
-                let t = (-rel_pos.dot(rel_vel) / rel_speed_sq)
-                    .clamp(0.0, self.stats.avoidance_prediction_time);
-
-                let future_offset = rel_pos + rel_vel * t;
-
-                let safe_dist = self.stats.radius + unit.stats.radius + self.stats.avoidance_margin;
-
-                let future_dist = future_offset.length();
-
-                if future_dist < safe_dist {
-                    let strength = 1.0 - future_dist / safe_dist;
-                    avoidance += -future_offset.normalize_or_zero() * strength;
-                }
+            if rel_speed_sq < 0.0001 { continue; }
+            
+            let t = (-rel_pos.dot(rel_vel) / rel_speed_sq)
+                .clamp(0.0, self.stats.avoidance_prediction_time);
+    
+            let safe_dist = self.stats.radius + unit.stats.radius + self.stats.avoidance_margin;
+            
+            let future_offset = rel_pos + rel_vel * t;
+            let future_dist = future_offset.length();
+    
+            if future_dist < safe_dist {
+                let strength = 1.0 - future_dist / safe_dist;
+                avoidance += -future_offset.normalize_or_zero() * strength;
             }
         }
 
@@ -90,21 +88,34 @@ impl Unit {
         self.tasks.clear();
     }
 
+    // temporary
     pub fn distance_squared(&self, other: &Self) -> f32 {
         (self.position - other.position).length_squared()
+    }
+
+    pub fn get_radius(&self) -> f32 {
+        self.stats.radius
+    }
+
+    pub fn get_position(&self) -> Vec2 {
+        self.position
+    }
+
+    pub fn translate(&mut self, offset: Vec2) {
+        self.velocity += offset;
     }
 }
 
 #[derive(Debug)]
 pub struct UnitStats {
-    speed: f32,
-    acceleration: f32,
-    drag: f32,
-    radius: f32,
-    avoidance_view_range: f32,
-    avoidance_priority: f32,
-    avoidance_margin: f32,
-    avoidance_prediction_time: f32,
+    pub speed: f32,
+    pub acceleration: f32,
+    pub drag: f32,
+    pub radius: f32,
+    pub avoidance_view_range: f32,
+    pub avoidance_priority: f32,
+    pub avoidance_margin: f32,
+    pub avoidance_prediction_time: f32,
 }
 
 impl UnitStats {
@@ -143,7 +154,7 @@ impl Task {
                     result.completed = true;
                 } else {
                     result.move_direction = flow_field
-                        .try_get_direction(world, unit.position)
+                        .try_get_direction(&world.grid, unit.position)
                         .unwrap_or(diff.normalize_or_zero());
                 }
 

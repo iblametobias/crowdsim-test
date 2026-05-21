@@ -1,8 +1,9 @@
 use std::{cmp::Reverse, collections::BinaryHeap};
 
-use macroquad::prelude::*;
+use macroquad::math::{Vec2, IVec2};
+use macroquad::{shapes::*, color::*};
 
-use crate::world::*;
+use crate::grid::*;
 
 const NEIGHBOURS: [IVec2; 8] = [
     IVec2 { x:  1, y:  0 },
@@ -23,8 +24,8 @@ pub struct FlowField {
 
 impl FlowField {
     pub fn new(grid: &Grid, start_point: Vec2) -> Self {
-        let start_tile = grid.position_to_index(start_point);
-        let size = (grid.grid_size.0 * grid.grid_size.1) as usize;
+        let start_tile = grid.position_to_index(start_point).unwrap();
+        let size = (grid.grid_size.x * grid.grid_size.y) as usize;
 
         let mut queue = BinaryHeap::new();
         queue.push((Reverse(0u32), start_tile));
@@ -52,30 +53,24 @@ impl FlowField {
         while let Some((Reverse(cost), current)) = self.queue.pop() {
             if cost > self.costs[current] { continue; }
 
-            let current_pos = grid.index_to_tile(current).as_ivec2();
+            let current_pos = grid.index_to_tile(current);
 
             for offset in NEIGHBOURS {
                 let next_pos = current_pos + offset;
-                if next_pos.x < 0 || next_pos.y < 0 { continue; }
-                let next_pos = next_pos.as_uvec2();
-                if !grid.in_bounds(next_pos) { continue; }
+                let Some(next) = grid.tile_to_index(next_pos) else { continue; };
 
-                let next = grid.tile_to_index(next_pos);
                 let tile_cost = grid[next];
-                
                 if tile_cost == u32::MAX { continue; }
-
+                
                 let movement_cost = (offset.as_vec2().length() * 10.0) as u32;
 
                 let new_cost = cost + movement_cost + tile_cost;
-                if new_cost < self.costs[next] {
-                    self.costs[next] = new_cost;
-
-                    self.queue.push((Reverse(new_cost), next));
-
-                    self.directions[next] = (current_pos - next_pos.as_ivec2())
-                        .as_vec2().normalize_or_zero();
-                }
+                if new_cost >= self.costs[next] { continue; }
+                
+                self.costs[next] = new_cost;
+                self.queue.push((Reverse(new_cost), next));
+                self.directions[next] = (current_pos - next_pos)
+                    .as_vec2().normalize_or_zero();
             }
             steps += 1;
             if steps >= max_steps { break; }
@@ -86,7 +81,7 @@ impl FlowField {
         if position.x < 0.0 || position.y < 0.0
             || !grid.in_bounds(grid.position_to_tile(position)) { return None; }
 
-        let t = grid.position_to_index(position);
+        let t = grid.position_to_index(position)?;
         if self.costs[t] == u32::MAX { return None; }
 
         Some(self.directions[t])

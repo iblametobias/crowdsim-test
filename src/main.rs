@@ -1,8 +1,10 @@
-mod unit; mod world; mod flowfield;
+mod unit; mod world; mod flowfield; mod grid;
 
 use std::time::{Instant};
 
-use macroquad::prelude::*;
+use macroquad::{input::*, color::*, text::*};
+use macroquad::miniquad::window::set_window_size;
+use macroquad::math::Vec2;
 
 use crate::{unit::*, world::*, flowfield::*};
 
@@ -12,7 +14,7 @@ const MAP_TILE_SIZE: u32 = 16;
 
 #[macroquad::main("CrowdSim")]
 async fn main() {
-    miniquad::window::set_window_size(
+    set_window_size(
         WORLD_SIZE.0 * MAP_TILE_SIZE, 
         WORLD_SIZE.1 * MAP_TILE_SIZE
     );
@@ -52,8 +54,8 @@ async fn main() {
             world.detask_units(&all);
         }
 
-        if is_mouse_button_down(MouseButton::Left) {
-            let t = world.grid.position_to_index(mouse_position().into());
+        if is_mouse_button_down(MouseButton::Left) &&
+           let Some(t) = world.grid.position_to_index(mouse_position().into()) {
             world.grid.try_set_tile(t, 100000u32);
         }
         
@@ -67,13 +69,13 @@ async fn main() {
             last_update_time_ms = update_time_ms;
         } 
 
-        world.draw();
+        world.draw(is_key_down(KeyCode::LeftAlt));
 
         draw_text(
             format!("World update time {:.2} ms", last_update_time_ms).as_str(), 
             12.0, 32.0, 40.0, WHITE
         );
         
-        next_frame().await;
+        macroquad::window::next_frame().await;
     }
 }

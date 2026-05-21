@@ -1,68 +1,11 @@
-use std::ops::Index;
+use macroquad::math::{Vec2, IVec2};
+use macroquad::rand::RandGenerator;
+use macroquad::{color::*, shapes::*};
 
-use macroquad::prelude::*;
 use slotmap::SlotMap;
 use itertools::Itertools;
 
-use crate::unit::*;
-
-pub struct Grid {
-    pub grid_size: (u32, u32),
-    pub tile_size: u32,
-    tiles: Vec<u32>,
-}
-
-impl Grid {
-    pub fn new(size: (u32, u32), tile_size: u32) -> Self {
-        Self {
-            grid_size: size, tile_size,
-            tiles: vec![0; (size.0 * size.1) as usize]
-        }
-    }
-
-    pub fn tile_to_index(&self, tile: UVec2) -> usize {
-        (tile.y * self.grid_size.0 + tile.x) as usize
-    }
-
-    pub fn tile_to_position(&self, tile: UVec2) -> Vec2 {
-        tile.as_vec2() * self.tile_size as f32
-    }
-
-    pub fn index_to_position(&self, index: usize) -> Vec2 {
-        self.tile_to_position(self.index_to_tile(index))
-    }
-
-    pub fn index_to_tile(&self, index: usize) -> UVec2 {    
-        UVec2::new(index as u32 % self.grid_size.0, index as u32 / self.grid_size.0)
-    }
-
-    pub fn position_to_tile(&self, position: Vec2) -> UVec2 {
-        position.as_uvec2() / self.tile_size
-    }
-
-    pub fn position_to_index(&self, position: Vec2) -> usize {
-        self.tile_to_index(self.position_to_tile(position))
-    }
-
-    pub fn in_bounds(&self, tile: UVec2) -> bool {
-        tile.x < self.grid_size.0 && tile.y < self.grid_size.1
-    }
-
-    pub fn try_set_tile(&mut self, index: usize, value: u32) {
-        self.tiles[index] = value;
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = &u32> {
-        self.tiles.iter()
-    }
-}
-
-impl Index<usize> for Grid {
-    type Output = u32;
-    fn index(&self, index: usize) -> &Self::Output {
-        &self.tiles[index]
-    }
-}
+use crate::{unit::*, grid::*};
 
 pub struct World {
     world_bounds: (f32, f32),
@@ -72,7 +15,7 @@ pub struct World {
     units: SlotMap<UnitID, Unit>,
     tasks: SlotMap<TaskID, Task>,
 
-    rng: rand::RandGenerator,
+    rng: RandGenerator,
 }
 
 impl World {
@@ -85,7 +28,7 @@ impl World {
             ),
             units: SlotMap::with_key(), 
             tasks: SlotMap::with_key(),
-            rng: rand::RandGenerator::new(),
+            rng: RandGenerator::new(),
         }
     }
 
@@ -150,7 +93,7 @@ impl World {
             }
         }
 
-        for _ in 0..3 {
+        for _ in 0..2 {
             self.resolve_unit_collisions();
             self.resolve_grid_collisions();
         }
@@ -197,19 +140,19 @@ impl World {
 
         for y in min_tile.y..=max_tile.y {
             for x in min_tile.x..=max_tile.x {
-                let t = UVec2::new(x, y);
+                let t = IVec2::new(x, y);
+                let Some(idx) = grid.tile_to_index(t) else { continue; };
 
-                if !grid.in_bounds(t) { continue; }
-                if grid[grid.tile_to_index(t)] == 0 { continue; }
+                if grid[idx] == 0 { continue; }
 
                 Self::resolve_unit_tile(grid, unit, t);
             }
         }
     }
 
-    fn resolve_unit_tile(grid: &Grid, unit: &mut Unit, t: UVec2) {
+    fn resolve_unit_tile(grid: &Grid, unit: &mut Unit, t: IVec2) {
         let tile_min = grid.tile_to_position(t);
-        let tile_max = grid.tile_to_position(t) + Vec2::splat(grid.tile_size as f32);
+        let tile_max = tile_min + Vec2::splat(grid.tile_size as f32);
         let closest = unit.get_position().clamp(tile_min, tile_max);
 
         let delta = unit.get_position() - closest;
@@ -217,9 +160,7 @@ impl World {
 
         let radius = unit.get_radius();
 
-        if dist_sq >= radius * radius || dist_sq == 0.0 {
-            return;
-        }
+        if dist_sq >= radius * radius || dist_sq == 0.0 { return; }
 
         let dist = dist_sq.sqrt();
         let normal = delta / dist;
@@ -229,7 +170,7 @@ impl World {
         unit.translate(normal * collision);
     }
 
-    pub fn draw(&self) {
+    pub fn draw(&self, draw_flowfield: bool) {
         for (index, &tile) in self.grid.iter().enumerate() {
             let topleft = self.grid.index_to_position(index);
             let c = match tile {
@@ -242,12 +183,12 @@ impl World {
             );
         }
 
-        if let Some(
+        if draw_flowfield && let Some(
             Task::Walk {
                 destination: _,
                 max_distance: _,
                 flow_field
-            }) = self.tasks.values().last() && is_key_down(KeyCode::LeftAlt) {
+            }) = self.tasks.values().last() {
             flow_field.draw(&self.grid);
         }
 

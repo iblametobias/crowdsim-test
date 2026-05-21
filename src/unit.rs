@@ -1,6 +1,8 @@
 use std::collections::VecDeque;
 
-use macroquad::prelude::*;
+use macroquad::math::Vec2;
+use macroquad::time::get_frame_time;
+use macroquad::{shapes::*, color::*};
 use slotmap::new_key_type;
 
 use crate::{flowfield::*, world::*};
@@ -88,7 +90,6 @@ impl Unit {
         self.tasks.clear();
     }
 
-    // temporary
     pub fn distance_squared(&self, other: &Self) -> f32 {
         (self.position - other.position).length_squared()
     }

@@ -5,7 +5,7 @@ use macroquad::{shapes::*, color::*};
 
 use crate::grid::*;
 
-const NEIGHBOURS: [IVec2; 8] = [
+pub const NEIGHBOURS: [IVec2; 8] = [
     IVec2 { x:  1, y:  0 },
     IVec2 { x: -1, y:  0 },
     IVec2 { x:  0, y:  1 },
@@ -62,7 +62,7 @@ impl FlowField {
                 let tile_cost = grid[next];
                 if tile_cost == u32::MAX { continue; }
                 
-                let movement_cost = (offset.as_vec2().length() * 10.0) as u32;
+                let movement_cost = (offset.as_vec2().length() * 100.0) as u32;
 
                 let new_cost = cost + movement_cost + tile_cost;
                 if new_cost >= self.costs[next] { continue; }

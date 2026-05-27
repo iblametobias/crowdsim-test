@@ -1,14 +1,14 @@
-use macroquad::math::{Vec2, IVec2};
+use macroquad::math::{IVec2, Vec2, Vec4};
 use macroquad::rand::RandGenerator;
 use macroquad::{color::*, shapes::*};
 
 use slotmap::SlotMap;
 use itertools::Itertools;
 
-use crate::{unit::*, grid::*};
+use crate::{unit::*, grid::*, time::*};
 
 pub struct World {
-    world_bounds: (f32, f32),
+    world_bounds: Vec2,
     
     pub grid: Grid,
 
@@ -25,7 +25,7 @@ impl World {
             world_bounds: (
                 (size.0 * tile_size) as f32, 
                 (size.1 * tile_size) as f32
-            ),
+            ).into(),
             units: SlotMap::with_key(), 
             tasks: SlotMap::with_key(),
             rng: RandGenerator::new(),
@@ -52,9 +52,9 @@ impl World {
     pub fn spawn_test_unit(&mut self) -> UnitID {
         let unit = Unit::new(
             Vec2 { 
-            x: self.rng.gen_range(0.0, self.world_bounds.0 as f32), 
-            y: self.rng.gen_range(0.0, self.world_bounds.1 as f32) },
-            UnitStats::TEST0
+                x: self.rng.gen_range(0.0, self.world_bounds.x / 2 as f32), 
+                y: self.rng.gen_range(0.0, self.world_bounds.y / 2 as f32), 
+            }, UnitStats::TEST0
         );
 
         self.spawn_unit(unit)
@@ -81,28 +81,10 @@ impl World {
         self.tasks.get(taskid)
     }
 
-    pub fn update(&mut self) {
-        let update_results: Vec<(UnitID, UnitUpdateResult)> = self.units.iter()
-            .map(
-                |(id, unit)| { (id, unit.compute_update(id, &self)) }
-            ).collect();
-
-        for (id, update) in update_results {
-            if let Some(unit) = self.units.get_mut(id) {
-                unit.apply_update(update);
-            }
-        }
-
-        for _ in 0..2 {
-            self.resolve_unit_collisions();
-            self.resolve_grid_collisions();
-        }
-    }
-
     // temporary collision solver before i implement spacial hashing and an UnitManager to clean everything up
     fn resolve_unit_collisions(&mut self) {
         let ids: Vec<UnitID> = self.units.keys().collect();
-
+        
         for (&id_a, &id_b) in ids.iter().tuple_combinations() {
             let Some([a, b]) = self.units
                 .get_disjoint_mut([id_a, id_b]) else { continue };
@@ -125,58 +107,66 @@ impl World {
 
     fn resolve_grid_collisions(&mut self) {
         for (_, unit) in self.units.iter_mut() {
+            let p = unit.get_position();
+            let r = Vec2::splat(unit.get_radius());
+            
+            let delta = p.clamp(r, self.world_bounds - r) - p;
+            unit.translate(delta);
+            
             Self::resolve_grid_collision(&self.grid, unit);
         }
     }
     
     fn resolve_grid_collision(grid: &Grid, unit: &mut Unit) {
         let radius = unit.get_radius();
-
+        
         let min = unit.get_position() - Vec2::splat(radius);
         let max = unit.get_position() + Vec2::splat(radius);
-
+        
         let min_tile = grid.position_to_tile(min);
         let max_tile = grid.position_to_tile(max);
-
+        
         for y in min_tile.y..=max_tile.y {
             for x in min_tile.x..=max_tile.x {
                 let t = IVec2::new(x, y);
                 let Some(idx) = grid.tile_to_index(t) else { continue; };
 
-                if grid[idx] == 0 { continue; }
-
-                Self::resolve_unit_tile(grid, unit, t);
+                if grid[idx] != u32::MAX { continue; }
+                
+                unit.resolve_tile_collision(grid, t);
             }
         }
     }
 
-    fn resolve_unit_tile(grid: &Grid, unit: &mut Unit, t: IVec2) {
-        let tile_min = grid.tile_to_position(t);
-        let tile_max = tile_min + Vec2::splat(grid.tile_size as f32);
-        let closest = unit.get_position().clamp(tile_min, tile_max);
-
-        let delta = unit.get_position() - closest;
-        let dist_sq = delta.length_squared();
-
-        let radius = unit.get_radius();
-
-        if dist_sq >= radius * radius || dist_sq == 0.0 { return; }
-
-        let dist = dist_sq.sqrt();
-        let normal = delta / dist;
-
-        let collision = radius - dist;
-
-        unit.translate(normal * collision);
+    pub fn update(&mut self, time: &TimeManager) {
+        for unit in self.units.values_mut() {
+            unit.update(time);
+        }
+    }
+    
+    pub fn tick(&mut self, dt: f32) {
+        let update_results: Vec<(UnitID, UnitTickResult)> = self.units.iter()
+            .map(
+                |(id, unit)| { (id, unit.compute_tick(id, &self)) }
+            ).collect();
+    
+        for (id, update) in update_results {
+            if let Some(unit) = self.units.get_mut(id) {
+                unit.apply_tick(dt, update);
+            }
+        }
+        
+        for _ in 0..3 {
+            self.resolve_unit_collisions();
+            self.resolve_grid_collisions();
+        }
     }
 
     pub fn draw(&self, draw_flowfield: bool) {
         for (index, &tile) in self.grid.iter().enumerate() {
             let topleft = self.grid.index_to_position(index);
-            let c = match tile {
-                0 => GRAY,
-                _ => WHITE,
-            };
+            let s = tile as f32 / u32::MAX as f32;
+            let c = Color::from_vec(Vec4::splat(0.51).lerp(Vec4::splat(0.89), s));
             draw_rectangle(
                 topleft.x, topleft.y, 
                 self.grid.tile_size as f32, self.grid.tile_size as f32, c

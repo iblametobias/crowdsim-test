@@ -1,16 +1,18 @@
-mod unit; mod world; mod flowfield; mod grid;
+mod unit; mod world; mod flowfield; mod grid; mod time;
 
-use std::time::{Instant};
+use std::thread::sleep;
+use std::time::{Duration};
 
-use macroquad::{input::*, color::*, text::*};
+use macroquad::input::*;
 use macroquad::miniquad::window::set_window_size;
 use macroquad::math::Vec2;
 
-use crate::{unit::*, world::*, flowfield::*};
+use crate::{unit::*, world::*, flowfield::*, time::*};
 
 const WORLD_SIZE: (u32, u32) = (60, 45);
-const UNIT_COUNT: usize = 128;
+const UNIT_COUNT: usize = 32;
 const MAP_TILE_SIZE: u32 = 16;
+
 
 #[macroquad::main("CrowdSim")]
 async fn main() {
@@ -22,21 +24,12 @@ async fn main() {
     let mut world = World::new((WORLD_SIZE.0, WORLD_SIZE.1), MAP_TILE_SIZE);
     let mut all = Vec::new();
 
-    let mut update_times = Vec::new();
-    let mut last_update_time_ms = 0f32;
-    let mut last_text_update = Instant::now();
-
-    prevent_quit();
+    let mut time = TimeManager::new(60.0);
     
     for _ in 0..UNIT_COUNT { all.push(world.spawn_test_unit()); }
 
     loop {
-        if is_quit_requested() {
-            let avg_update_time = update_times
-                .iter().sum::<f32>() / update_times.len() as f32;
-            println!("Average world update time: {:.2} ms", avg_update_time);
-            break;
-        }
+        time.begin_frame();
 
         if is_mouse_button_pressed(MouseButton::Right) {
             let dest = Vec2::from(mouse_position());
@@ -54,27 +47,29 @@ async fn main() {
             world.detask_units(&all);
         }
 
-        if is_mouse_button_down(MouseButton::Left) &&
-           let Some(t) = world.grid.position_to_index(mouse_position().into()) {
-            world.grid.try_set_tile(t, 100000u32);
+        if is_mouse_button_down(MouseButton::Left) {
+            let t = world.grid.position_to_tile(mouse_position().into());
+            
+            if let Some(i) = world.grid.tile_to_index(t) {
+                world.grid.try_set_tile(i, u32::MAX);
+            }
+            for offset in NEIGHBOURS {
+                if let Some(i) = world.grid.tile_to_index(t + offset) {
+                    if world.grid[i] > 100u32 { continue; }
+                    world.grid.try_set_tile(i, 100u32);
+                }
+            }
         }
-        
-        let t = Instant::now();
-        world.update();
-        let update_time_ms = t.elapsed().as_secs_f32() * 1000.0;
-        update_times.push(update_time_ms);
 
-        if last_text_update.elapsed().as_millis() > 200 {
-            last_text_update = Instant::now();
-            last_update_time_ms = update_time_ms;
-        } 
+        if is_key_down(KeyCode::LeftControl) { sleep(Duration::from_millis(100)); } // artificial lag for testing        
+        
+        time.tick(|dt | {
+            world.tick(dt);
+        });
+        
+        world.update(&time);
 
         world.draw(is_key_down(KeyCode::LeftAlt));
-
-        draw_text(
-            format!("World update time {:.2} ms", last_update_time_ms).as_str(), 
-            12.0, 32.0, 40.0, WHITE
-        );
         
         macroquad::window::next_frame().await;
     }

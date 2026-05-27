@@ -1,15 +1,16 @@
 use std::collections::VecDeque;
 
-use macroquad::math::Vec2;
-use macroquad::time::get_frame_time;
+use macroquad::math::{IVec2, Vec2};
 use macroquad::{shapes::*, color::*};
 use slotmap::new_key_type;
 
-use crate::{flowfield::*, world::*};
+use crate::{flowfield::*, world::*, grid::*, time::*};
 
 #[derive(Debug)]
 pub struct Unit {
     position: Vec2,
+    prev_position: Vec2,
+    draw_position: Vec2,
     velocity: Vec2,
     tasks: VecDeque<TaskID>,
     stats: UnitStats,
@@ -17,11 +18,24 @@ pub struct Unit {
 
 impl Unit {
     pub fn new(position: Vec2, stats: UnitStats) -> Self {
-        Self { position, velocity: Vec2::ZERO, stats, tasks: VecDeque::new() }
+        Self {
+            position,
+            prev_position: position,
+            draw_position: position,
+            velocity: Vec2::ZERO,
+            stats,
+            tasks: VecDeque::new()
+        }
     }
 
-    pub fn compute_update(&self, self_id: UnitID, world: &World) -> UnitUpdateResult {
-        let mut result = UnitUpdateResult::default();
+    pub fn update(&mut self, time: &TimeManager) {
+        self.draw_position = self.prev_position.lerp(
+            self.position, time.get_alpha()
+        );
+    }
+
+    pub fn compute_tick(&self, self_id: UnitID, world: &World) -> UnitTickResult {
+        let mut result = UnitTickResult::default();
 
         let mut avoidance = Vec2::ZERO;
 
@@ -58,23 +72,45 @@ impl Unit {
         result
     }
 
-    pub fn apply_update(&mut self, update: UnitUpdateResult) {
+    pub fn apply_tick(&mut self, dt: f32, update: UnitTickResult) {
         for _ in 0..update.completed_tasks { self.tasks.pop_front(); }
-                
-        let dt = get_frame_time();
         
-
+        self.prev_position = self.position;
+                        
         self.velocity += update.movement.clamp_length_max(1.0) * self.stats.acceleration * dt;
         self.velocity /= 1.0 + self.stats.drag * dt;
         self.velocity = self.velocity.clamp_length_max(self.stats.speed);
         self.position += self.velocity * dt;
+    }
 
+    pub fn resolve_tile_collision(&mut self, grid: &Grid, tile: IVec2) {
+        let tile_min = grid.tile_to_position(tile);
+        let tile_max = tile_min + Vec2::splat(grid.tile_size as f32);
+        let closest = self.position.clamp(tile_min, tile_max);
+
+        let delta = self.position - closest;
+        let dist_sq = delta.length_squared();
+
+        let radius = self.get_radius();
+
+        if dist_sq >= radius * radius || dist_sq == 0.0 { return; }
+
+        let dist = dist_sq.sqrt();
+        let normal = delta / dist;
+        let collision = radius - dist;
+
+        self.translate(normal * collision);
+        self.velocity -= normal * self.velocity.dot(normal);
     }
 
     pub fn draw(&self) {
+        // draw_circle(
+        //     self.position.x, self.position.y, self.stats.radius,
+        //     MAROON
+        // );
         draw_circle(
-            self.position.x, self.position.y, self.stats.radius,
-            Color::new(1.0, 1.0, 1.0, 1.0)
+            self.draw_position.x, self.draw_position.y, self.stats.radius,
+            SKYBLUE
         );
     }
 
@@ -103,7 +139,7 @@ impl Unit {
     }
 
     pub fn translate(&mut self, offset: Vec2) {
-        self.velocity += offset;
+        self.position += offset;
     }
 }
 
@@ -124,7 +160,7 @@ impl UnitStats {
         speed: 120.0,
         acceleration: 500.0,
         drag: 6.0,
-        radius: 5.0,
+        radius: 6.0,
         avoidance_view_range: 64.0,
         avoidance_priority: 3.0,
         avoidance_margin: 8.0,
@@ -172,7 +208,7 @@ struct TaskResult {
 }
 
 #[derive(Default, Debug)]
-pub struct UnitUpdateResult {
+pub struct UnitTickResult {
     movement: Vec2,
     completed_tasks: u8,
 }

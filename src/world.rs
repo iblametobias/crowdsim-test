@@ -7,6 +7,7 @@ use itertools::Itertools;
 
 use crate::{unit::*, grid::*, time::*};
 
+
 pub struct World {
     world_bounds: Vec2,
     
@@ -15,7 +16,7 @@ pub struct World {
     units: SlotMap<UnitID, Unit>,
     tasks: SlotMap<TaskID, Task>,
 
-    rng: RandGenerator,
+    pub rng: RandGenerator,
 }
 
 impl World {
@@ -30,6 +31,10 @@ impl World {
             tasks: SlotMap::with_key(),
             rng: RandGenerator::new(),
         }
+    }
+
+    pub fn get_units(&self) -> &SlotMap<UnitID, Unit> {
+        &self.units
     }
 
     pub fn get_units_near(&self, unitid: UnitID, max_distance: f32) -> impl Iterator<Item = &Unit> {
@@ -49,7 +54,7 @@ impl World {
         self.units.insert(unit)
     }
 
-    pub fn spawn_test_unit(&mut self) -> UnitID {
+    pub fn spawn_random_test_unit(&mut self) -> UnitID {
         let unit = Unit::new(
             Vec2 { 
                 x: self.rng.gen_range(0.0, self.world_bounds.x / 2 as f32), 
@@ -95,14 +100,14 @@ impl World {
     
     fn resolve_unit_collision(a: &mut Unit, b: &mut Unit) {
         let diff = a.get_position() - b.get_position();
-        let dir = diff.normalize_or(Vec2::X); 
+        let dir = diff.normalize_or(Vec2::ONE); 
         
         let collision = a.get_radius() + b.get_radius() - diff.length();
         
         if collision <= 0.0 { return; }
         
-        a.translate(dir *  collision);
-        b.translate(dir * -collision);
+        a.translate(dir *  collision * 0.5);
+        b.translate(dir * -collision * 0.5);
     }
 
     fn resolve_grid_collisions(&mut self) {

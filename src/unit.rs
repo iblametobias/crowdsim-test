@@ -194,7 +194,7 @@ impl UnitStats {
         speed: 120.0,
         acceleration: 500.0,
         drag: 6.0,
-        radius: 6.0,
+        radius: 2.0,
         avoidance_view_range: 64.0,
         avoidance_priority: 3.0,
         avoidance_margin: 8.0,

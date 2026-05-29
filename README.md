@@ -7,4 +7,5 @@
 ### Todo
 - removing tasks after completion
 - documentation
-- different unit sizes
+- pathfinding for different unit sizes
+- better avoidance at lower tps like 20

@@ -9,7 +9,7 @@ use macroquad::math::Vec2;
 use crowdsim_test::{unit::*, world::*, flowfield::*, timemanager::*};
 
 const WORLD_SIZE: (u32, u32) = (60, 45);
-const UNIT_COUNT: usize = 512;
+const UNIT_COUNT: usize = 2048;
 const MAP_TILE_SIZE: f32 = 16.0;
 
 
@@ -27,7 +27,22 @@ async fn main() {
     
     for _ in 0..UNIT_COUNT { all.push(world.spawn_random_test_unit()); }
 
+    prevent_quit();
+
     loop {
+        if is_quit_requested() {
+            let perf = time.profiler().get_stats();
+
+            println!(
+                "Average: {}ms\nMedian:  {}ms\n99% Low: {}ms",
+                perf.avg.as_secs_f32() * 1000.0,
+                perf.med.as_secs_f32() * 1000.0,
+                perf.p99.as_secs_f32() * 1000.0
+            );
+
+            break;
+        }
+
         time.begin_frame();
 
         if is_mouse_button_pressed(MouseButton::Right) {
@@ -69,6 +84,8 @@ async fn main() {
 
         world.draw();
         
+        time.profiler().update_and_draw();
+
         next_frame().await;
     }
 }

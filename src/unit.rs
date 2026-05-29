@@ -4,7 +4,8 @@ use macroquad::math::{IVec2, Vec2};
 use macroquad::{shapes::*, color::*};
 use slotmap::new_key_type;
 
-use crate::{flowfield::*, world::*, grid::*, time::*};
+use crate::unitmanager::UnitManager;
+use crate::{flowfield::*, grid::*, timemanager::*};
 
 #[derive(Debug)]
 pub struct Unit {
@@ -34,12 +35,12 @@ impl Unit {
         );
     }
 
-    pub fn compute_tick(&self, self_id: UnitID, world: &World) -> UnitTickResult {
+    pub fn compute_tick(&self, self_id: UnitID, manager: &UnitManager, grid: &Grid<u32>) -> UnitTickResult {
         let mut result = UnitTickResult::default();
 
         let mut avoidance = Vec2::ZERO;
 
-        for unit in world.get_units_near(self_id, self.stats.avoidance_view_range) {
+        for unit in manager.get_units_near(self_id, self.stats.avoidance_view_range) {
             let rel_pos = unit.position - self.position;
             let rel_vel = unit.velocity - self.velocity;
             let rel_speed_sq = rel_vel.length_squared();
@@ -61,8 +62,8 @@ impl Unit {
         }
 
         let task_movement = if let Some(task_result) = self.get_current_taskid()
-            .and_then( |&taskid| world.get_task(taskid))
-            .map( |task| task.get_task_result(self, world)) {
+            .and_then( |&taskid| manager.get_task(taskid))
+            .map( |task| task.get_task_result(self, grid)) {
                 result.completed_tasks += task_result.completed as u8;
                 task_result.move_direction
         } else { Vec2::ZERO };
@@ -72,20 +73,41 @@ impl Unit {
         result
     }
 
-    pub fn apply_tick(&mut self, dt: f32, update: UnitTickResult) {
-        for _ in 0..update.completed_tasks { self.tasks.pop_front(); }
+    pub fn apply_tick(&mut self, dt: f32, tick: UnitTickResult) {
+        for _ in 0..tick.completed_tasks { self.tasks.pop_front(); }
         
         self.prev_position = self.position;
                         
-        self.velocity += update.movement.clamp_length_max(1.0) * self.stats.acceleration * dt;
+        self.velocity += tick.movement.clamp_length_max(1.0) * self.stats.acceleration * dt;
         self.velocity /= 1.0 + self.stats.drag * dt;
         self.velocity = self.velocity.clamp_length_max(self.stats.speed);
         self.position += self.velocity * dt;
     }
 
-    pub fn resolve_tile_collision(&mut self, grid: &Grid, tile: IVec2) {
+    pub fn resolve_grid_collision(&mut self, grid: &Grid<u32>) {
+        let radius = self.get_radius();
+        
+        let min = self.get_position() - Vec2::splat(radius);
+        let max = self.get_position() + Vec2::splat(radius);
+        
+        let min_tile = grid.position_to_tile(min);
+        let max_tile = grid.position_to_tile(max);
+        
+        for y in min_tile.y..=max_tile.y {
+            for x in min_tile.x..=max_tile.x {
+                let t = IVec2::new(x, y);
+                let Some(idx) = grid.tile_to_index(t) else { continue; };
+
+                if grid[idx] != u32::MAX { continue; }
+                
+                self.resolve_tile_collision(grid, t);
+            }
+        }
+    }
+
+    fn resolve_tile_collision(&mut self, grid: &Grid<u32>, tile: IVec2) {
         let tile_min = grid.tile_to_position(tile);
-        let tile_max = tile_min + Vec2::splat(grid.tile_size as f32);
+        let tile_max = tile_min + Vec2::splat(grid.get_tile_size());
         let closest = self.position.clamp(tile_min, tile_max);
 
         let delta = self.position - closest;
@@ -101,6 +123,18 @@ impl Unit {
 
         self.translate(normal * collision);
         self.velocity -= normal * self.velocity.dot(normal);
+    }
+
+    pub fn resolve_unit_collision(&mut self, other: &mut Unit) {
+        let diff = other.get_position() - self.get_position();
+        let dir = diff.normalize_or(Vec2::ONE); 
+        
+        let collision = self.get_radius() + other.get_radius() - diff.length();
+        
+        if collision <= 0.0 { return; }
+        
+        self.translate(-0.5 * dir * collision);
+        other.translate(0.5 * dir * collision);
     }
 
     pub fn draw(&self) {
@@ -173,7 +207,7 @@ pub enum Task {
 }
 
 impl Task {
-    fn get_task_result(&self, unit: &Unit, world: &World) -> TaskResult {
+    fn get_task_result(&self, unit: &Unit, grid: &Grid<u32>) -> TaskResult {
         match self {
             Self::Walk {
                 destination,
@@ -191,7 +225,7 @@ impl Task {
                     result.completed = true;
                 } else {
                     result.move_direction = flow_field
-                        .try_get_direction(&world.grid, unit.position)
+                        .try_get_direction(grid, unit.position)
                         .unwrap_or(diff.normalize_or_zero());
                 }
 

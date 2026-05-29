@@ -6,21 +6,21 @@ use macroquad::window::next_frame;
 use macroquad::input::*;
 use macroquad::math::Vec2;
 
-use crowdsim_test::{unit::*, world::*, flowfield::*, time::*};
+use crowdsim_test::{unit::*, world::*, flowfield::*, timemanager::*};
 
 const WORLD_SIZE: (u32, u32) = (60, 45);
-const UNIT_COUNT: usize = 32;
-const MAP_TILE_SIZE: u32 = 16;
+const UNIT_COUNT: usize = 512;
+const MAP_TILE_SIZE: f32 = 16.0;
 
 
 #[macroquad::main("CrowdSim")]
 async fn main() {
     set_window_size(
-        WORLD_SIZE.0 * MAP_TILE_SIZE, 
-        WORLD_SIZE.1 * MAP_TILE_SIZE
+        WORLD_SIZE.0 * MAP_TILE_SIZE as u32, 
+        WORLD_SIZE.1 * MAP_TILE_SIZE as u32
     );
     
-    let mut world = World::new((WORLD_SIZE.0, WORLD_SIZE.1), MAP_TILE_SIZE);
+    let mut world = World::new(WORLD_SIZE.into(), MAP_TILE_SIZE);
     let mut all = Vec::new();
 
     let mut time = TimeManager::new(60.0);
@@ -67,7 +67,7 @@ async fn main() {
         
         world.update(&time);
 
-        world.draw(is_key_down(KeyCode::LeftAlt));
+        world.draw();
         
         next_frame().await;
     }

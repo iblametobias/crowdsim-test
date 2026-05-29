@@ -1,10 +1,10 @@
 ## Crowd Simulation Test
 ### Working features
 - predictive mutual avoidance
-- hard collisions (sometimes)
+- hard collisions
 - flow field pathfinding
+- spacial hashing
 ### Todo
-- spacial hashing (next up)
 - removing tasks after completion
 - documentation
 - different unit sizes

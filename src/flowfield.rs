@@ -23,29 +23,28 @@ pub struct FlowField {
 }
 
 impl FlowField {
-    pub fn new(grid: &Grid, start_point: Vec2) -> Self {
+    pub fn new(grid: &Grid<u32>, start_point: Vec2) -> Self {
         let start_tile = grid.position_to_index(start_point).unwrap();
-        let size = (grid.grid_size.x * grid.grid_size.y) as usize;
 
         let mut queue = BinaryHeap::new();
         queue.push((Reverse(0u32), start_tile));
 
-        let mut costs = vec![u32::MAX; size];
+        let mut costs = vec![u32::MAX; grid.get_tile_count()];
         costs[start_tile] = 0;
 
         Self {
-            directions: vec![Vec2::ZERO; size],
+            directions: vec![Vec2::ZERO; grid.get_tile_count()],
             costs, queue,
         }
     }
 
-    pub fn new_precomputed(grid: &Grid, start_point: Vec2) -> Self {
+    pub fn new_precomputed(grid: &Grid<u32>, start_point: Vec2) -> Self {
         let mut s = Self::new(grid, start_point);
         s.compute(grid, None);
         s
     }
 
-    pub fn compute(&mut self, grid: &Grid, max_steps: Option<usize>) {
+    pub fn compute(&mut self, grid: &Grid<u32>, max_steps: Option<usize>) {
         let max_steps = max_steps.unwrap_or(usize::MAX);
 
         let mut steps = 0;
@@ -77,7 +76,7 @@ impl FlowField {
         }
     }
 
-    pub fn try_get_direction(&self, grid: &Grid, position: Vec2) -> Option<Vec2> {
+    pub fn try_get_direction(&self, grid: &Grid<u32>, position: Vec2) -> Option<Vec2> {
         if position.x < 0.0 || position.y < 0.0
             || !grid.in_bounds(grid.position_to_tile(position)) { return None; }
 
@@ -87,11 +86,11 @@ impl FlowField {
         Some(self.directions[t])
     }
 
-    pub fn draw(&self, grid: &Grid) {
+    pub fn draw(&self, grid: &Grid<u32>) {
         let scale = 4f32;
         for (i, &dir) in self.directions.iter().enumerate() {
             let center = grid.index_to_position(i)
-                 + Vec2::splat(grid.tile_size as f32) * 0.5;
+                 + Vec2::splat(grid.get_tile_size()) * 0.5;
 
             let tip = center + dir * scale;
             let back1 = center - (dir + dir.perp()) * scale;

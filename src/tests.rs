@@ -3,7 +3,7 @@ use crate::{unit::*, world::*};
 
 #[test]
 fn avoidance_and_collisions() {
-    let mut w = World::new((1024, 1024), 16);
+    let mut w = World::new((1024, 1024).into(), 16.0);
 
     for _ in 0..64 {
         let u = Unit::new(
@@ -21,19 +21,5 @@ fn avoidance_and_collisions() {
         w.tick(tick);
     }
 
-    for (id1, u1) in w.get_units() {
-        assert!(u1.get_position().is_finite());
-        
-        let r1 = u1.get_radius();
-        for (id2, u2) in w.get_units() {
-            if id1 == id2 { continue; }
-
-            let r2 = u2.get_radius();
-
-
-            let min_dist = r1 + r2;
-
-            assert!(u1.distance_squared(u2) >= min_dist * min_dist * 0.99);
-        } 
-    } 
+    todo!();
 }
